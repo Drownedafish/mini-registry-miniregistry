@@ -1,0 +1,72 @@
+@use './variables' as *;
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html, body, #app {
+  height: 100%;
+  font-family: 'Helvetica Neue', Helvetica, 'PingFang SC', 'Hiragino Sans GB',
+    'Microsoft YaHei', '微软雅黑', Arial, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color: #303133;
+  background: #f5f7fa;
+}
+
+a {
+  color: $primary-color;
+  text-decoration: none;
+}
+
+.page-container {
+  padding: 20px;
+}
+
+.page-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 20px;
+
+  h2 {
+    font-size: 20px;
+    font-weight: 600;
+    color: #1a2740;
+  }
+}
+
+.stat-card {
+  text-align: center;
+  padding: 20px;
+
+  .stat-value {
+    font-size: 28px;
+    font-weight: 700;
+    color: $primary-dark;
+  }
+
+  .stat-label {
+    font-size: 14px;
+    color: #909399;
+    margin-top: 8px;
+  }
+}
+
+.copy-btn {
+  cursor: pointer;
+  color: $primary-color;
+  &:hover {
+    color: darken($primary-color, 10%);
+  }
+}
+
+.el-table {
+  border-radius: 8px;
+}
+
+.el-card {
+  border-radius: 8px;
+}

@@ -1,0 +1,23 @@
+version: '3.8'
+
+services:
+  miniregistry:
+    build: .
+    ports:
+      - "${EXTERNAL_PORT:-688}:688"
+    volumes:
+      - /data/repo-data:/data
+    environment:
+      - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
+      - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin123}
+      - REGISTRY_URL=local
+      - EXTERNAL_URL=${EXTERNAL_URL:-http://localhost:688}
+      - DATABASE_PATH=/data/db/miniregistry.db
+      - SECRET_KEY=${SECRET_KEY:-change-me-in-production}
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://127.0.0.1:8000/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    restart: unless-stopped
