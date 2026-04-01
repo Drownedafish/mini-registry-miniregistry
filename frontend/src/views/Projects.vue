@@ -2,8 +2,19 @@
   <div class="page-container">
     <div class="page-header">
       <h2>项目管理</h2>
-      <div style="display: flex; gap: 12px">
-        <el-select v-model="filterLabel" placeholder="按标签筛选" clearable style="width: 160px" @change="loadProjects">
+      <div class="header-actions">
+        <el-popconfirm
+          v-if="selectedProjects.length"
+          :title="`确定删除选中的 ${selectedProjects.length} 个项目？所有镜像将被删除`"
+          @confirm="handleBatchDelete"
+        >
+          <template #reference>
+            <el-button type="danger" :loading="batchDeleting">
+              <el-icon><Delete /></el-icon> 批量删除 ({{ selectedProjects.length }})
+            </el-button>
+          </template>
+        </el-popconfirm>
+        <el-select v-model="filterLabel" placeholder="按标签筛选" clearable class="label-filter" @change="loadProjects">
           <el-option v-for="l in labels" :key="l.id" :label="l.name" :value="l.id" />
         </el-select>
         <el-button type="primary" @click="showDialog()">
@@ -13,8 +24,15 @@
     </div>
 
     <el-row :gutter="16" v-if="projects.length">
-      <el-col :span="8" v-for="p in projects" :key="p.id" style="margin-bottom: 16px">
+      <el-col :span="8" v-for="p in projects" :key="p.id" class="project-col">
         <el-card shadow="hover" class="project-card" @click="$router.push(`/projects/${p.name}`)">
+          <div class="project-top-bar">
+            <el-checkbox
+              :model-value="selectedProjects.includes(p.id)"
+              @click.stop
+              @change="(val: boolean) => toggleSelect(p.id, val)"
+            />
+          </div>
           <div class="project-name">
             <el-icon color="#409EFF"><FolderOpened /></el-icon>
             <span>{{ p.display_name || p.name }}</span>
@@ -32,7 +50,7 @@
               :color="l.color"
               size="small"
               effect="dark"
-              style="margin-right: 4px"
+              class="project-label"
             >{{ l.name }}</el-tag>
           </div>
           <div class="project-actions" @click.stop>
@@ -80,7 +98,7 @@
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { FormInstance } from 'element-plus'
-import { getProjects, createProject, updateProject, deleteProject } from '@/api/projects'
+import { getProjects, createProject, updateProject, deleteProject, batchDeleteProjects } from '@/api/projects'
 import { getLabels } from '@/api/labels'
 import EmptyState from '@/components/EmptyState.vue'
 
@@ -91,6 +109,8 @@ const dialogVisible = ref(false)
 const editProject = ref<any>(null)
 const saving = ref(false)
 const formRef = ref<FormInstance>()
+const selectedProjects = ref<number[]>([])
+const batchDeleting = ref(false)
 
 const form = reactive({
   name: '',
@@ -154,7 +174,28 @@ async function handleSave() {
 async function handleDelete(id: number) {
   await deleteProject(id)
   ElMessage.success('项目已删除')
+  selectedProjects.value = selectedProjects.value.filter(i => i !== id)
   await loadProjects()
+}
+
+function toggleSelect(id: number, checked: boolean) {
+  if (checked) {
+    if (!selectedProjects.value.includes(id)) selectedProjects.value.push(id)
+  } else {
+    selectedProjects.value = selectedProjects.value.filter(i => i !== id)
+  }
+}
+
+async function handleBatchDelete() {
+  batchDeleting.value = true
+  try {
+    const res: any = await batchDeleteProjects(selectedProjects.value)
+    ElMessage.success(res.message || '删除完成')
+    selectedProjects.value = []
+    await loadProjects()
+  } catch { /* handled */ } finally {
+    batchDeleting.value = false
+  }
 }
 
 async function loadProjects() {
@@ -184,32 +225,66 @@ onMounted(() => {
 </script>
 
 <style lang="scss" scoped>
+@use '@/styles/variables' as *;
+
+.header-actions {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+}
+
+.label-filter {
+  width: 160px;
+}
+
+.project-col {
+  margin-bottom: 16px;
+}
+
 .project-card {
   cursor: pointer;
-  transition: transform 0.2s;
-  &:hover { transform: translateY(-2px); }
+  transition: transform 0.25s, box-shadow 0.25s;
+  border: 1px solid #e2e8f0 !important;
+  &:hover {
+    transform: translateY(-3px);
+    box-shadow: 0 8px 25px rgba(0, 0, 0, 0.08) !important;
+  }
+}
+
+.project-label {
+  margin-right: 4px;
 }
 
 .project-name {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 10px;
   font-size: 16px;
-  font-weight: 600;
-  color: #303133;
+  font-weight: 700;
+  color: #0f172a;
+
+  .el-icon {
+    width: 32px;
+    height: 32px;
+    border-radius: 8px;
+    background: #eff6ff;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
 }
 
 .project-namespace {
   font-size: 12px;
-  color: #909399;
-  margin: 4px 0 8px;
-  font-family: monospace;
+  color: #94a3b8;
+  margin: 4px 0 10px;
+  font-family: 'SF Mono', monospace;
 }
 
 .project-desc {
   font-size: 13px;
-  color: #606266;
-  margin-bottom: 12px;
+  color: #64748b;
+  margin-bottom: 14px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -219,8 +294,8 @@ onMounted(() => {
   display: flex;
   justify-content: space-between;
   font-size: 12px;
-  color: #909399;
-  margin-bottom: 8px;
+  color: #94a3b8;
+  margin-bottom: 10px;
 
   span {
     display: flex;
@@ -230,12 +305,20 @@ onMounted(() => {
 }
 
 .project-labels {
-  margin-bottom: 8px;
+  margin-bottom: 10px;
+}
+
+.project-top-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin: -4px -4px 6px 0;
 }
 
 .project-actions {
   display: flex;
   justify-content: flex-end;
   gap: 4px;
+  padding-top: 10px;
+  border-top: 1px solid #f1f5f9;
 }
 </style>

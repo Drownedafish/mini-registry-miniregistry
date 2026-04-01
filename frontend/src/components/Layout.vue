@@ -1,6 +1,6 @@
 <template>
   <el-container class="layout-container">
-    <el-aside :width="appStore.sidebarCollapse ? '64px' : '220px'" class="layout-aside">
+    <el-aside :width="appStore.sidebarCollapse ? '64px' : '224px'" class="layout-aside">
       <Sidebar />
     </el-aside>
     <el-container>
@@ -20,19 +20,26 @@
             v-model="searchKeyword"
             placeholder="搜索镜像、项目..."
             prefix-icon="Search"
-            style="width: 260px"
             clearable
             @keyup.enter="handleSearch"
+            class="header-search"
           />
           <el-dropdown trigger="click">
             <span class="user-info">
-              <el-icon><User /></el-icon>
+              <div class="user-avatar">
+                <el-icon :size="14"><User /></el-icon>
+              </div>
               <span>{{ authStore.username }}</span>
+              <el-icon :size="12"><ArrowDown /></el-icon>
             </span>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item @click="router.push('/settings')">系统设置</el-dropdown-item>
-                <el-dropdown-item divided @click="handleLogout">退出登录</el-dropdown-item>
+                <el-dropdown-item @click="router.push('/settings')">
+                  <el-icon><Setting /></el-icon> 系统设置
+                </el-dropdown-item>
+                <el-dropdown-item divided @click="handleLogout">
+                  <el-icon><SwitchButton /></el-icon> 退出登录
+                </el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -71,13 +78,15 @@ function handleLogout() {
 </script>
 
 <style lang="scss" scoped>
+@use '@/styles/variables' as *;
+
 .layout-container {
   height: 100vh;
 }
 
 .layout-aside {
-  background: #1a2740;
-  transition: width 0.3s;
+  background: $sidebar-bg;
+  transition: width 0.25s ease;
   overflow: hidden;
 }
 
@@ -85,10 +94,11 @@ function handleLogout() {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  background: #fff;
-  border-bottom: 1px solid #e4e7ed;
-  padding: 0 20px;
-  height: 60px;
+  background: $bg-card;
+  border-bottom: 1px solid $border-color;
+  padding: 0 $space-2xl;
+  height: $header-height;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.03);
 }
 
 .header-left {
@@ -98,30 +108,61 @@ function handleLogout() {
 }
 
 .collapse-btn {
-  font-size: 20px;
+  font-size: 18px;
   cursor: pointer;
-  color: #606266;
-  &:hover { color: #409EFF; }
+  color: $text-regular;
+  padding: 6px;
+  border-radius: $radius-sm;
+  transition: all 0.2s;
+  &:hover { color: $primary-color; background: $border-light; }
 }
 
 .header-right {
   display: flex;
   align-items: center;
-  gap: 20px;
+  gap: 16px;
+}
+
+.header-search {
+  width: 280px;
+
+  :deep(.el-input__wrapper) {
+    border-radius: $radius-sm;
+    background: $bg-page;
+    box-shadow: 0 0 0 1px $border-color inset;
+    &:hover, &.is-focus {
+      box-shadow: 0 0 0 1px $primary-color inset;
+    }
+  }
 }
 
 .user-info {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   cursor: pointer;
-  color: #606266;
+  color: $text-regular;
   font-size: 14px;
-  &:hover { color: #409EFF; }
+  font-weight: 500;
+  padding: 6px 10px;
+  border-radius: $radius-sm;
+  transition: all 0.2s;
+  &:hover { color: $primary-color; background: $border-light; }
+}
+
+.user-avatar {
+  width: 28px;
+  height: 28px;
+  border-radius: $radius-sm;
+  background: $brand-gradient;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
 }
 
 .layout-main {
-  background: #f5f7fa;
+  background: $bg-page;
   overflow-y: auto;
 }
 </style>

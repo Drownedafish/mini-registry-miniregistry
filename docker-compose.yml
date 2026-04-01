@@ -7,11 +7,12 @@ services:
       - "${EXTERNAL_PORT:-688}:688"
     volumes:
       - /data/repo-data:/data
+      - ./certs:/etc/nginx/certs:ro
     environment:
       - ADMIN_USERNAME=${ADMIN_USERNAME:-admin}
       - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin123}
       - REGISTRY_URL=local
-      - EXTERNAL_URL=${EXTERNAL_URL:-http://localhost:688}
+      - EXTERNAL_URL=${EXTERNAL_URL:-https://localhost:688}
       - DATABASE_PATH=/data/db/miniregistry.db
       - SECRET_KEY=${SECRET_KEY:-change-me-in-production}
     healthcheck:

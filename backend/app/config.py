@@ -6,7 +6,7 @@ class Settings(BaseSettings):
     admin_username: str = "admin"
     admin_password: str = "admin123"
     registry_url: str = "http://registry:5000"
-    external_url: str = "http://localhost:688"
+    external_url: str = "https://localhost:688"
     database_path: str = "/data/db/miniregistry.db"
     secret_key: str = "change-me-in-production"
 

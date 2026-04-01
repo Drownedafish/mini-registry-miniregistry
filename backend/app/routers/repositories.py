@@ -3,7 +3,9 @@ import os
 import tempfile
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form
+from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form, Body
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -149,6 +151,73 @@ async def delete_tag(
     return {"message": f"镜像 {repo_name}:{tag_name} 已删除"}
 
 
+@router.post("/repositories/batch-delete-repos")
+async def batch_delete_repos(
+    repo_names: list[str] = Body(..., example=["proj/nginx", "proj/redis"]),
+    db: AsyncSession = Depends(get_db),
+    username: str = Depends(get_current_user),
+):
+    """批量删除多个仓库（含仓库下所有 Tag）"""
+    from app.services import registry_storage as storage
+
+    deleted = []
+    failed = []
+    for repo_name in repo_names:
+        try:
+            all_tags = storage.list_tags(repo_name)
+            for t in all_tags:
+                await delete_image_tag(db, repo_name, t)
+            storage.delete_repository(repo_name)
+            repo_result = await db.execute(
+                select(Repository).where(Repository.name == repo_name)
+            )
+            repo = repo_result.scalar_one_or_none()
+            if repo:
+                tag_result = await db.execute(select(Tag).where(Tag.repository_id == repo.id))
+                for tag in tag_result.scalars().all():
+                    await db.delete(tag)
+                await db.delete(repo)
+            deleted.append(repo_name)
+        except Exception as e:
+            logger.warning(f"批量删除仓库失败 {repo_name}: {e}")
+            failed.append(repo_name)
+
+    if deleted:
+        await write_log(action="batch_delete", resource_type="repository", resource_name=f"{len(deleted)} repos", username=username, detail=", ".join(deleted), db=db)
+    logger.info(f"批量删除仓库完成: 成功 {len(deleted)}，失败 {len(failed)}，操作人: {username}")
+    return {"deleted": len(deleted), "failed": len(failed), "message": f"删除完成：成功 {len(deleted)}，失败 {len(failed)}"}
+
+
+@router.post("/repositories/batch-delete")
+async def batch_delete_tags(
+    items: list[dict] = Body(..., example=[{"repo_name": "proj/nginx", "tag": "latest"}]),
+    db: AsyncSession = Depends(get_db),
+    username: str = Depends(get_current_user),
+):
+    """批量删除多个镜像 Tag"""
+    deleted = []
+    failed = []
+    for item in items:
+        repo_name = item.get("repo_name", "")
+        tag_name = item.get("tag", "")
+        if not repo_name or not tag_name:
+            continue
+        try:
+            success = await delete_image_tag(db, repo_name, tag_name)
+            if success:
+                deleted.append(f"{repo_name}:{tag_name}")
+            else:
+                failed.append(f"{repo_name}:{tag_name}")
+        except Exception as e:
+            logger.warning(f"批量删除失败 {repo_name}:{tag_name}: {e}")
+            failed.append(f"{repo_name}:{tag_name}")
+
+    if deleted:
+        await write_log(action="batch_delete", resource_type="tag", resource_name=f"{len(deleted)} tags", username=username, detail=", ".join(deleted), db=db)
+    logger.info(f"批量删除完成: 成功 {len(deleted)}，失败 {len(failed)}，操作人: {username}")
+    return {"deleted": len(deleted), "failed": len(failed), "message": f"删除完成：成功 {len(deleted)}，失败 {len(failed)}"}
+
+
 @router.post("/repositories/{repo_name:path}/retag")
 async def retag(
     repo_name: str,
@@ -240,3 +309,65 @@ async def get_pull_command(
     settings = get_settings()
     host = settings.external_url.replace("http://", "").replace("https://", "")
     return {"command": f"docker pull {host}/{repo_name}:{tag_name}"}
+
+
+@router.get("/repositories/{repo_name:path}/tags/{tag_name}/export")
+async def export_single_image(
+    repo_name: str,
+    tag_name: str,
+    username: str = Depends(get_current_user),
+):
+    """导出单个镜像为 tar.gz"""
+    from app.services.image_service import export_images_to_tar
+
+    try:
+        tmp_path = export_images_to_tar([{"repo_name": repo_name, "tag": tag_name}])
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        logger.error(f"镜像导出失败: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"导出失败: {str(e)}")
+
+    safe_name = repo_name.replace("/", "_")
+    filename = f"{safe_name}_{tag_name}.tar.gz"
+
+    await write_log(action="export", resource_type="tag", resource_name=f"{repo_name}:{tag_name}", username=username)
+
+    return FileResponse(
+        tmp_path,
+        media_type="application/gzip",
+        filename=filename,
+        background=BackgroundTask(os.unlink, tmp_path),
+    )
+
+
+@router.post("/repositories/export-batch")
+async def export_batch_images(
+    images: list[dict] = Body(..., example=[{"repo_name": "proj/nginx", "tag": "latest"}]),
+    username: str = Depends(get_current_user),
+):
+    """批量导出多个镜像为单个 tar.gz"""
+    from app.services.image_service import export_images_to_tar
+
+    if not images:
+        raise HTTPException(status_code=400, detail="请选择要导出的镜像")
+
+    try:
+        tmp_path = export_images_to_tar(images)
+    except ValueError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    except Exception as e:
+        logger.error(f"批量导出失败: {e}", exc_info=True)
+        raise HTTPException(status_code=500, detail=f"导出失败: {str(e)}")
+
+    names = [f"{i['repo_name']}:{i['tag']}" for i in images]
+    await write_log(action="export_batch", resource_type="tag", resource_name=f"{len(images)} images", username=username, detail=", ".join(names))
+
+    filename = f"images-batch-{len(images)}.tar.gz" if len(images) > 1 else f"{images[0]['repo_name'].replace('/', '_')}_{images[0]['tag']}.tar.gz"
+
+    return FileResponse(
+        tmp_path,
+        media_type="application/gzip",
+        filename=filename,
+        background=BackgroundTask(os.unlink, tmp_path),
+    )

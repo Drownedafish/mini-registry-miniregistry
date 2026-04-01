@@ -1,7 +1,7 @@
 import logging
 from typing import Optional, List
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -152,21 +152,54 @@ async def delete_project(
     if not project:
         raise HTTPException(status_code=404, detail="项目不存在")
 
-    project_name = project.name
+    await _delete_project_internal(db, project, username)
+    return {"message": f"项目 '{project.name}' 已删除"}
 
-    # 删除磁盘上该项目下所有仓库的存储文件
+
+@router.post("/batch-delete")
+async def batch_delete_projects(
+    project_ids: List[int] = Body(..., example=[1, 2, 3]),
+    db: AsyncSession = Depends(get_db),
+    username: str = Depends(get_current_user),
+):
+    """批量删除多个项目"""
+    deleted = []
+    failed = []
+    for pid in project_ids:
+        result = await db.execute(
+            select(Project).options(selectinload(Project.labels)).where(Project.id == pid)
+        )
+        project = result.scalar_one_or_none()
+        if not project:
+            continue
+        try:
+            await _delete_project_internal(db, project, username)
+            deleted.append(project.name)
+        except Exception as e:
+            logger.warning(f"批量删除项目失败 {pid}: {e}")
+            failed.append(str(pid))
+
+    if deleted:
+        await write_log(action="batch_delete", resource_type="project", resource_name=f"{len(deleted)} projects", username=username, detail=", ".join(deleted), db=db)
+    logger.info(f"批量删除项目完成: 成功 {len(deleted)}，失败 {len(failed)}，操作人: {username}")
+    return {"deleted": len(deleted), "failed": len(failed), "message": f"删除完成：成功 {len(deleted)}，失败 {len(failed)}"}
+
+
+async def _delete_project_internal(db: AsyncSession, project: Project, username: str):
+    """内部方法：删除单个项目及其所有关联数据"""
     import shutil, os
     from app.services import registry_storage as storage
+
+    project_name = project.name
+
     repos_on_disk = storage.list_repositories()
     for repo_name in repos_on_disk:
         if repo_name.startswith(f"{project_name}/"):
             storage.delete_repository(repo_name)
-    # 清理项目级目录
     project_dir = os.path.join(storage.REGISTRY_DATA_DIR, "repositories", project_name)
     if os.path.isdir(project_dir):
         shutil.rmtree(project_dir, ignore_errors=True)
 
-    # 删除数据库中关联的仓库和 tag
     repo_result = await db.execute(
         select(Repository).where(Repository.project_id == project.id)
     )
@@ -179,4 +212,3 @@ async def delete_project(
     await db.delete(project)
     logger.info(f"项目 '{project_name}' 及其所有镜像删除成功，操作人: {username}")
     await write_log(action="delete", resource_type="project", resource_name=project_name, username=username, db=db)
-    return {"message": f"项目 '{project_name}' 已删除"}

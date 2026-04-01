@@ -19,3 +19,7 @@ export function updateProject(id: number, data: any) {
 export function deleteProject(id: number) {
   return request.delete(`/api/v1/projects/${id}`)
 }
+
+export function batchDeleteProjects(ids: number[]) {
+  return request.post('/api/v1/projects/batch-delete', ids)
+}

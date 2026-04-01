@@ -1,8 +1,40 @@
-$primary-color: #409EFF;
-$primary-dark: #1a2740;
-$sidebar-bg: #1a2740;
-$sidebar-text: #bfcbd9;
-$sidebar-active: #409EFF;
-$header-height: 60px;
-$sidebar-width: 220px;
+$primary-color: #3b82f6;
+$primary-dark: #0f172a;
+$primary-light: #eff6ff;
+$sidebar-bg: #0f172a;
+$sidebar-text: #94a3b8;
+$sidebar-active: #3b82f6;
+$header-height: 56px;
+$sidebar-width: 224px;
 $sidebar-collapse-width: 64px;
+
+$success-color: #10b981;
+$warning-color: #f59e0b;
+$danger-color: #ef4444;
+$info-color: #6366f1;
+
+$border-color: #e2e8f0;
+$bg-page: #f8fafc;
+$bg-card: #ffffff;
+$text-primary: #0f172a;
+$text-regular: #475569;
+$text-secondary: #94a3b8;
+
+$radius-sm: 6px;
+$radius-md: 10px;
+$radius-lg: 14px;
+
+$shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06);
+$shadow-md: 0 4px 6px -1px rgba(0, 0, 0, 0.05), 0 2px 4px -2px rgba(0, 0, 0, 0.05);
+$shadow-lg: 0 10px 15px -3px rgba(0, 0, 0, 0.08), 0 4px 6px -4px rgba(0, 0, 0, 0.05);
+
+$brand-gradient: linear-gradient(135deg, #3b82f6, #6366f1);
+$border-light: #f1f5f9;
+
+$space-xs: 4px;
+$space-sm: 8px;
+$space-md: 12px;
+$space-lg: 16px;
+$space-xl: 20px;
+$space-2xl: 24px;
+$space-3xl: 32px;

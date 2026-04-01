@@ -1,11 +1,13 @@
-"""镜像上传/删除/更名业务逻辑"""
+"""镜像上传/删除/更名/导出业务逻辑"""
 import gzip
 import hashlib
+import io
 import logging
 import os
 import tarfile
 import json
 import tempfile
+import time
 from typing import Optional
 
 from sqlalchemy import select
@@ -17,6 +19,8 @@ from app.services.registry_client import get_registry_client
 from app.services import registry_storage as storage
 
 logger = logging.getLogger(__name__)
+
+EXPORT_DIR = "/data/uploads"
 
 
 async def delete_image_tag(db: AsyncSession, repo_name: str, tag_name: str) -> bool:
@@ -181,3 +185,115 @@ def import_tar_to_registry(tar_path: str, target_repo: str, tag: str) -> dict:
             "layers": len(layer_descriptors),
             "size": total_size,
         }
+
+
+def _add_bytes_to_tar(tar: tarfile.TarFile, name: str, data: bytes):
+    """向 tar 中添加字节数据"""
+    info = tarfile.TarInfo(name=name)
+    info.size = len(data)
+    info.mtime = int(time.time())
+    tar.addfile(info, io.BytesIO(data))
+
+
+def export_images_to_tar(images: list[dict]) -> str:
+    """将多个镜像导出为 docker save 兼容的 tar.gz 文件
+
+    images: [{"repo_name": "proj/nginx", "tag": "latest"}, ...]
+    返回临时文件路径，调用方负责删除。
+    """
+    os.makedirs(EXPORT_DIR, exist_ok=True)
+    tmp_path = os.path.join(EXPORT_DIR, f"export-{os.getpid()}-{int(time.time())}.tar.gz")
+
+    manifest_entries = []
+    added_layers = set()
+
+    with tarfile.open(tmp_path, "w:gz", compresslevel=6) as tar:
+        for img in images:
+            repo_name = img["repo_name"]
+            tag = img["tag"]
+            full_ref = f"{repo_name}:{tag}"
+
+            result = storage.get_manifest(repo_name, tag)
+            if not result:
+                logger.warning(f"导出跳过（manifest 不存在）: {full_ref}")
+                continue
+
+            manifest_content, manifest_digest, _ = result
+            v2_manifest = json.loads(manifest_content)
+
+            # 读取 config
+            config_digest = v2_manifest["config"]["digest"]
+            config_data = storage.read_blob(config_digest)
+            if not config_data:
+                logger.warning(f"导出跳过（config 缺失）: {full_ref}")
+                continue
+
+            config_filename = config_digest.replace(":", "/").split("/")[-1] + ".json"
+            # 多个镜像可能共享 config，避免重复
+            if config_filename not in added_layers:
+                _add_bytes_to_tar(tar, config_filename, config_data)
+                added_layers.add(config_filename)
+
+            # 解析 config 获取 diffIDs（未压缩 layer 的 sha256）
+            config_json = json.loads(config_data)
+            diff_ids = config_json.get("rootfs", {}).get("diff_ids", [])
+
+            layer_paths_in_tar = []
+            compressed_layers = v2_manifest.get("layers", [])
+
+            for i, layer_desc in enumerate(compressed_layers):
+                layer_digest = layer_desc["digest"]
+
+                # 用 diffID 作为目录名（如果有），否则用压缩 digest
+                if i < len(diff_ids):
+                    layer_dir_name = diff_ids[i].replace("sha256:", "")
+                else:
+                    layer_dir_name = layer_digest.replace("sha256:", "")
+
+                layer_tar_path = f"{layer_dir_name}/layer.tar"
+                layer_paths_in_tar.append(layer_tar_path)
+
+                if layer_tar_path in added_layers:
+                    continue
+                added_layers.add(layer_tar_path)
+
+                blob_data = storage.read_blob(layer_digest)
+                if not blob_data:
+                    logger.warning(f"导出跳过 layer（blob 缺失）: {layer_digest[:20]}...")
+                    continue
+
+                # Registry 中存储的是 gzip 压缩过的，docker save 格式需要未压缩
+                try:
+                    raw_layer = gzip.decompress(blob_data)
+                except Exception:
+                    raw_layer = blob_data
+
+                # VERSION
+                _add_bytes_to_tar(tar, f"{layer_dir_name}/VERSION", b"1.0")
+
+                # json 元数据
+                layer_json: dict = {"id": layer_dir_name}
+                if i > 0:
+                    prev_id = (diff_ids[i-1] if i-1 < len(diff_ids) else compressed_layers[i-1]["digest"]).replace("sha256:", "")
+                    layer_json["parent"] = prev_id
+                _add_bytes_to_tar(tar, f"{layer_dir_name}/json", json.dumps(layer_json).encode())
+
+                # layer.tar
+                _add_bytes_to_tar(tar, layer_tar_path, raw_layer)
+
+            manifest_entries.append({
+                "Config": config_filename,
+                "RepoTags": [full_ref],
+                "Layers": layer_paths_in_tar,
+            })
+
+        if not manifest_entries:
+            os.unlink(tmp_path)
+            raise ValueError("没有可导出的镜像")
+
+        # 写入 manifest.json
+        _add_bytes_to_tar(tar, "manifest.json", json.dumps(manifest_entries, indent=2).encode())
+
+    file_size = os.path.getsize(tmp_path)
+    logger.info(f"镜像导出完成: {len(manifest_entries)} 个镜像, 文件大小 {file_size} bytes")
+    return tmp_path

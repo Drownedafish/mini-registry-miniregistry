@@ -26,37 +26,37 @@
       </el-col>
 
       <el-col :span="12">
-        <el-card shadow="hover" style="margin-bottom: 20px">
-          <template #header><span style="font-weight: 600">垃圾回收</span></template>
-          <p style="color: #606266; margin-bottom: 16px">
+        <el-card shadow="hover" class="settings-card">
+          <template #header><span class="section-title">垃圾回收</span></template>
+          <p class="section-text">
             删除镜像后，实际磁盘空间不会立即释放。执行垃圾回收可清理不再引用的镜像层数据。
           </p>
           <el-button type="warning" :loading="gcRunning" @click="handleGC">
             <el-icon><Delete /></el-icon> 执行 GC
           </el-button>
-          <div v-if="gcResult" style="margin-top: 12px; padding: 12px; background: #f5f7fa; border-radius: 6px">
-            <pre style="font-size: 12px; white-space: pre-wrap">{{ gcResult }}</pre>
+          <div v-if="gcResult" class="gc-result">
+            <pre>{{ gcResult }}</pre>
           </div>
         </el-card>
 
         <el-card shadow="hover">
-          <template #header><span style="font-weight: 600">系统信息</span></template>
+          <template #header><span class="section-title">系统信息</span></template>
           <el-descriptions :column="1" border>
             <el-descriptions-item label="版本">MiniRegistry v1.0.0</el-descriptions-item>
             <el-descriptions-item label="访问地址">{{ host }}</el-descriptions-item>
-            <el-descriptions-item label="Insecure Registry 配置">
-              <code>{{ `{ "insecure-registries": ["${host}"] }` }}</code>
+            <el-descriptions-item label="TLS 证书分发命令">
+              <code>{{ trustCommand }}</code>
             </el-descriptions-item>
           </el-descriptions>
         </el-card>
       </el-col>
     </el-row>
 
-    <el-card shadow="hover" style="margin-top: 20px">
+    <el-card shadow="hover" class="log-card">
       <template #header>
-        <div style="display: flex; justify-content: space-between; align-items: center">
-          <span style="font-weight: 600">操作日志</span>
-          <el-select v-model="logFilter" clearable placeholder="筛选操作类型" style="width: 150px" @change="loadLogs">
+        <div class="log-header">
+          <span class="section-title">操作日志</span>
+          <el-select v-model="logFilter" clearable placeholder="筛选操作类型" class="log-filter" @change="loadLogs">
             <el-option label="登录" value="login" />
             <el-option label="推送" value="push" />
             <el-option label="删除" value="delete" />
@@ -75,7 +75,7 @@
         <el-table-column prop="ip_address" label="IP" width="150" />
         <el-table-column prop="created_at" label="时间" width="180" />
       </el-table>
-      <div style="text-align: center; margin-top: 16px">
+      <div class="pagination-wrap">
         <el-pagination
           v-model:current-page="logPage"
           :page-size="20"
@@ -95,6 +95,7 @@ import { changePassword } from '@/api/auth'
 import { triggerGC, getLogs } from '@/api/system'
 
 const host = window.location.host
+const trustCommand = `./scripts/tls/distribute-trust.sh --registry https://${host} --nodes <node-ip1,node-ip2>`
 
 const pwdForm = reactive({ old_password: '', new_password: '', confirm_password: '' })
 const changingPwd = ref(false)
@@ -158,3 +159,49 @@ async function loadLogs() {
 
 onMounted(loadLogs)
 </script>
+
+<style scoped lang="scss">
+.settings-card {
+  margin-bottom: 20px;
+}
+
+.section-title {
+  font-weight: 600;
+}
+
+.section-text {
+  color: #606266;
+  margin-bottom: 16px;
+}
+
+.gc-result {
+  margin-top: 12px;
+  padding: 12px;
+  background: #f5f7fa;
+  border-radius: 6px;
+}
+
+.gc-result pre {
+  font-size: 12px;
+  white-space: pre-wrap;
+}
+
+.log-card {
+  margin-top: 20px;
+}
+
+.log-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.log-filter {
+  width: 150px;
+}
+
+.pagination-wrap {
+  text-align: center;
+  margin-top: 16px;
+}
+</style>
